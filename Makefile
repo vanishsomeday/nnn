@@ -6,6 +6,7 @@ DESKTOPPREFIX ?= $(PREFIX)/share/applications
 DESKTOPICONPREFIX ?= $(PREFIX)/share/icons/hicolor
 STRIP ?= strip
 PKG_CONFIG ?= pkg-config
+PYTHON ?= python3
 INSTALL ?= install
 CP ?= cp
 
@@ -181,7 +182,7 @@ endif
 
 DISTFILES = src nnn.1 Makefile README.md LICENSE
 SRC = src/nnn.c
-HEADERS = src/nnn.h
+HEADERS = src/nnn.h src/conflict.h src/conflict-ui.h src/conflict.c
 BIN = nnn
 DESKTOPFILE = misc/desktop/nnn.desktop
 LOGOSVG = misc/logo/logo.svg
@@ -227,7 +228,7 @@ all: $(BIN)
 
 $(BIN): $(SRC) $(HEADERS) Makefile
 	@$(MAKE) --silent prepatch
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(GETTIME_C) $< $(LDLIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(GETTIME_C) $< src/conflict.c $(LDLIBS)
 	@$(MAKE) --silent postpatch
 
 # targets for backwards compatibility
@@ -373,6 +374,11 @@ clean:
 checkpatches:
 	./patches/check-patches.sh
 
+test-conflict: $(BIN)
+	$(PYTHON) misc/test/test-conflict.py
+	$(PYTHON) misc/test/test-conflict-ui.py
+	$(PYTHON) misc/test/test-listing-selection.py
+
 prepatch:
 ifeq ($(strip $(O_NAMEFIRST)),1)
 	patch --forward $(PATCH_OPTS) --strip=1 --input=$(NAMEFIRST)/mainline.diff
@@ -407,4 +413,4 @@ endif
 
 skip: ;
 
-.PHONY: all install uninstall strip static dist sign upload-local clean install-desktop uninstall-desktop
+.PHONY: all install uninstall strip static dist sign upload-local clean install-desktop uninstall-desktop test-conflict

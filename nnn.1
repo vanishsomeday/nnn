@@ -53,6 +53,25 @@ Press
 in
 .Nm
 to see the list of keybinds.
+.Sh CONFLICT MANAGER
+Copy (p or Ctrl-P) and move (v or Ctrl-V) display source and target metadata
+when a destination with the same name exists.
+Tab or left/right arrows select Replace, Merge, Skip or Cancel; Enter confirms.
+R, M and S select their respective actions. Replace requires an additional Y
+confirmation. Merge is available only for two directories and asks again for
+nested conflicts. Space applies the choice to remaining conflicts with matching
+source and target types during the current operation.
+.Pp
+Escape cancels remaining work without undoing completed work. Ctrl-C interrupts
+staging copies. Skipped and unfinished selection roots are retained for retry.
+The dialog requires at least 64 columns and 19 rows. Directory sizes are stat
+entry sizes, not recursive content totals.
+.Pp
+The native engine supports regular files, directories and symbolic links.
+Copies and fallback moves preserve basic permissions and timestamps, but not
+ownership, ACLs, extended attributes or hardlink relationships. Copy/move and
+rename (w) continues to use the existing external commands. The -r option does
+not affect the native p/v engine.
 .Sh OPTIONS
 .Pp
 .Nm

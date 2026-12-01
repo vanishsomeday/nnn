@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -57,12 +58,17 @@ class ListingSelectionTest(unittest.TestCase):
         harness = cls.root / "selection.c"
         harness.write_text(HARNESS)
         cls.binary = cls.root / "selection"
-        curses = subprocess.check_output(["pkg-config", "--cflags", "--libs", "ncursesw"], text=True)
+        curses = "-lncurses"
+        if shutil.which("pkg-config"):
+            flags = subprocess.run(["pkg-config", "--cflags", "--libs", "ncursesw"],
+                                   capture_output=True, text=True)
+            if flags.returncode == 0:
+                curses = flags.stdout
         command = shlex.split(os.environ.get("CC", "cc"))
         command += ["-std=c11", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-DNORL", "-O1", "-g"]
         command += shlex.split(os.environ.get("NNN_TEST_CFLAGS", ""))
         command += ['-DNNN_TEST_SOURCE="' + str(SOURCE.resolve()) + '"',
-                    str(harness), "-o", str(cls.binary)]
+                    str(harness), str(SOURCE.resolve().with_name("conflict.c")), "-o", str(cls.binary)]
         command += shlex.split(curses) + ["-lpthread"]
         subprocess.run(command, check=True)
 

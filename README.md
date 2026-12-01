@@ -25,6 +25,27 @@ It is designed to be unobtrusive with smart workflows to match the trains of tho
 
 Independent (neo)vim plugins - [nnn.vim](https://github.com/mcchrish/nnn.vim), [vim-floaterm nnn wrapper](https://github.com/voldikss/vim-floaterm#nnn) and [nnn.nvim](https://github.com/luukvbaal/nnn.nvim) (neovim exclusive).
 
+### Conflict Manager (this fork)
+
+Copy (`p` / `Ctrl-P`) and move (`v` / `Ctrl-V`) now resolve name conflicts inside
+nnn, showing both paths, types, sizes and modification times. Choose Replace,
+Merge (two directories only), Skip or Cancel with Tab/arrows and Enter.
+`R`/`M`/`S` select an action; Replace additionally requires `Y` confirmation.
+Space applies the decision to remaining conflicts with the same source/target
+types, for this operation only. Escape cancels remaining work; completed work
+stays in place. Skipped and unfinished selections are retained for retry.
+
+Build with `make`; run `make test-conflict` to test the engine, real terminal UI
+and existing selection handling. No extra runtime library is required.
+The native engine handles regular files, directories and symlinks. Copying and
+fallback moves preserve basic modes and timestamps, not ACLs, ownership, xattrs
+or hardlink relationships. Ordinary same-filesystem moves use `rename()`.
+The `-r` external `cpg`/`mvg` option does not affect the new `p`/`v` engine;
+copy/move-and-rename (`w`) retains its existing behavior.
+
+See the [Korean implementation and assignment guide](docs/CONFLICT_MANAGER_KO.md)
+for behavior, source structure, verification results, limitations and a demo.
+
 Runs on the Pi, [Termux](https://www.youtube.com/embed/AbaauM7gUJw) (Android), Linux, macOS, BSD, Haiku, Cygwin, WSL, across DEs or a strictly CLI env.
 
 [_(more use cases)_](https://github.com/jarun/nnn/wiki/Basic-use-cases#the_nnn-magic)

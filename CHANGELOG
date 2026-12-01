@@ -1,3 +1,15 @@
+Conflict Manager fork - unreleased
+
+- integrate native copy/move conflict resolution with the existing p/v keys
+- compare source/target type, stat size and modification time in a curses dialog
+- add confirmed Replace, directory Merge, Skip, Cancel and scoped apply-all
+- stage copies before replacing targets and revalidate after user decisions
+- retain skipped/unfinished selection roots and refresh after partial completion
+- add POSIX engine, pseudo-terminal UI and selection regression tests
+- document assignment architecture, limitations and demonstration steps
+
+-------------------------------------------------------------------------------
+
 nnn v5.3 Mai Tai
 2026-08-15
 

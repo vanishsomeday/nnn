@@ -125,6 +125,7 @@
 #endif
 
 #include "nnn.h"
+#include "conflict.h"
 #include "dbg.h"
 
 #if defined(ICONS_IN_TERM) || defined(NERD) || defined(EMOJI)
@@ -2775,11 +2776,6 @@ static void copytoclipboard(void)
 }
 #endif
 
-static void opstr(char *buf, char *op)
-{
-	snprintf(buf, CMD_LEN_MAX, "xargs -0 sh -c '%s \"$0\" \"$@\" . < /dev/tty' < '%s'", op, selpath);
-}
-
 static bool rmmulstr(char *buf, bool use_trash)
 {
 	char r = confirm_force(TRUE, use_trash);
@@ -2913,6 +2909,10 @@ finish:
 	return ret;
 }
 
+#define NNN_CONFLICT_UI_IMPLEMENTATION
+#include "conflict-ui.h"
+#undef NNN_CONFLICT_UI_IMPLEMENTATION
+
 static bool cpmvrm_selection(enum action sel, char *path)
 {
 	int r;
@@ -2930,13 +2930,10 @@ static bool cpmvrm_selection(enum action sel, char *path)
 	if (!selsafe())
 		return FALSE;
 
+	if (sel == SEL_CP || sel == SEL_MV)
+		return conflict_selection(sel, path);
+
 	switch (sel) {
-	case SEL_CP:
-		opstr(g_buf, cp);
-		break;
-	case SEL_MV:
-		opstr(g_buf, mv);
-		break;
 	case SEL_CPMVAS:
 		r = get_input(messages[MSG_CP_MV_AS]);
 		if (r != 'c' && r != 'm') {
