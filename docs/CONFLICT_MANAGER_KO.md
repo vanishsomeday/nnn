@@ -103,7 +103,7 @@ NNN_TEST_CFLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer' \
 C11 컴파일러, make, ncurses, pthread가 필요하다. 기본 `O_NORL=1`이라 readline은 선택 사항이다. `pkg-config`가 없을 때는 기존 Makefile의 `-lncurses` 대체 경로를 사용한다. 테스트에는 Python 3가 추가로 필요하다.
 
 - 엔진: 대치/병합/건너뛰기/중간 취소, 이동, 정책 범위, 유형 불일치, 권한, 심볼릭 링크, hardlink 자기 복사, 하위/상위 경로, 이름 특수 문자, 메타데이터, 대상 변경, 실패 시 원본·대상 보존을 검증한다.
-- UI: 실제 nnn을 pseudo-terminal에서 실행해 p/v 연동, 대치 확인, 중첩 병합, 기본 취소, Esc/Ctrl-C, Tab/화살표, 전체 적용, 권한 오류, 선택 유지, 창 크기 변경을 검증한다.
+- UI: 실제 nnn을 pseudo-terminal에서 실행해 p/v 연동, 대치 확인, 중첩 병합, 기본 취소, Esc/Ctrl-C, Tab/화살표, 전체 적용, 권한 오류, 선택 유지, 창 크기 변경을 검증한다. resize 회귀 검사는 물리 화면 버퍼 전체에서 이전 창 잔상과 작은 창 안내의 위치도 확인한다.
 - 기존 회귀: `test-listing-selection.py`로 목록 모드의 특수문자 경로 정규화를 확인한다.
 - GitHub CI에는 Ubuntu/macOS 테스트 및 엔진 sanitizer 검증 작업을 추가했다. 아래 로컬 검증 결과와 원격 CI 결과는 구분하며, 원격 결과는 GitHub Actions에서 확인한다.
 - 로컬 검사 결과와 환경별 미실행 항목은 `VALIDATION.md`에 기록한다.

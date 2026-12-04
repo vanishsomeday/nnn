@@ -1,5 +1,7 @@
 Conflict Manager fork - unreleased
 
+- fix stale modal borders and clipped notices after repeated terminal resizing
+- verify full rendered screens on shrink/grow and after cancellation
 - integrate native copy/move conflict resolution with the existing p/v keys
 - compare source/target type, stat size and modification time in a curses dialog
 - add confirmed Replace, directory Merge, Skip, Cancel and scoped apply-all

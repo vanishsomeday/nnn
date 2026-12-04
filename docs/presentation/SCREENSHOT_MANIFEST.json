@@ -1,0 +1,90 @@
+[
+  {
+    "file": "assets/before-01-ghost-large.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.28.47.png",
+    "captured_at": "2026-12-04 21:28:47 Asia/Seoul",
+    "description": "수정 전: 223x61 화면에 이전 테두리가 누적",
+    "sha256": "bffbec6a887373f6c713059cc8eaf103fd75da095d8ae9e2b553f85aa67d3a54",
+    "image_pixels": {
+      "width": 3420,
+      "height": 2030
+    }
+  },
+  {
+    "file": "assets/before-02-ghost-medium.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.28.51.png",
+    "captured_at": "2026-12-04 21:28:51 Asia/Seoul",
+    "description": "수정 전: 131x36 화면에서 크기 변경 잔상",
+    "sha256": "d965de33d27b8371cf85a440eb2d268df0346ec5c1dbe8ad942eb0b4b1238f23",
+    "image_pixels": {
+      "width": 2132,
+      "height": 1330
+    }
+  },
+  {
+    "file": "assets/before-03-small-clipped.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.28.56.png",
+    "captured_at": "2026-12-04 21:28:56 Asia/Seoul",
+    "description": "수정 전: 60x11에서 안내가 한 글자만 보임",
+    "sha256": "bf0b9e3a454d99c4d14955d6daa0a99f06d5127c8330a24b314f09113cb52280",
+    "image_pixels": {
+      "width": 1138,
+      "height": 630
+    }
+  },
+  {
+    "file": "assets/before-04-ghost-expanded.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.29.04.png",
+    "captured_at": "2026-12-04 21:29:04 Asia/Seoul",
+    "description": "수정 전: 191x48 확대 후에도 테두리 누적",
+    "sha256": "f9dc55d9dc7c4bf253938cfe1cf115018f42492a8f39da083b5e0352653f78f7",
+    "image_pixels": {
+      "width": 2972,
+      "height": 1666
+    }
+  },
+  {
+    "file": "assets/before-05-cancel-residue.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.29.07.png",
+    "captured_at": "2026-12-04 21:29:07 Asia/Seoul",
+    "description": "수정 전: 취소 메시지 뒤에도 안내 잔여",
+    "sha256": "6b98cb3a193b6e9bb24810fd35ddf312b0ba6149689479fd36d9657326e3ff1a",
+    "image_pixels": {
+      "width": 2972,
+      "height": 1666
+    }
+  },
+  {
+    "file": "assets/after-01-small-notice.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.33.40.png",
+    "captured_at": "2026-12-04 21:33:40 Asia/Seoul",
+    "description": "수정 후: 85x16에서 첫 행에 확대 안내",
+    "sha256": "c56219bdd1cb63493c1091bcd37bc371d20b1c40f417cf8f82b290fbaf93af37",
+    "image_pixels": {
+      "width": 1488,
+      "height": 770
+    }
+  },
+  {
+    "file": "assets/after-02-dialog-medium.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.33.43.png",
+    "captured_at": "2026-12-04 21:33:43 Asia/Seoul",
+    "description": "수정 후: 108x29의 잔상 없는 충돌 창",
+    "sha256": "3d0728c44f3e7b437136639f88f0433537dd2ee927eb2d3a099682cd1eb3b4db",
+    "image_pixels": {
+      "width": 1810,
+      "height": 1134
+    }
+  },
+  {
+    "file": "assets/after-03-dialog-large.png",
+    "source": "/Users/vanish/Desktop/스크린샷/스크린샷 2026-12-04 오후 9.33.47.png",
+    "captured_at": "2026-12-04 21:33:47 Asia/Seoul",
+    "description": "수정 후: 176x56의 잔상 없는 충돌 창",
+    "sha256": "17c4c8f362e8dfdfaecdb0271365190a295739f7412145f4082ccd51dedfedde",
+    "image_pixels": {
+      "width": 2762,
+      "height": 1890
+    }
+  }
+]

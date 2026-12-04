@@ -28,6 +28,32 @@ static void cm_ui_path(WINDOW *win, int row, int width, const char *label, const
 	waddnstr(win, escaped, width - 4 - (int)strlen(label));
 }
 
+/* delwin() releases a window; it does not erase that window from the terminal.
+ * Composite each modal frame over a clean canvas, forcing a physical repaint
+ * after resize because terminal reflow may disagree with curses' screen cache. */
+static void cm_canvas(bool repaint)
+{
+	getmaxyx(stdscr, xlines, xcols);
+	erase();
+	if (repaint) {
+		clearok(stdscr, TRUE);
+		refresh();
+	} else
+		wnoutrefresh(stdscr);
+}
+
+static void cm_restore_browser(void)
+{
+	getmaxyx(stdscr, xlines, xcols);
+	erase();
+	clearok(stdscr, TRUE);
+	if (xlines >= 4 && xcols > MIN_DISPLAY_COL) {
+		g_state.move = 0; /* A partial cursor redraw cannot clear a former modal. */
+		redraw(g_ctx[cfg.curctx].c_path);
+	}
+	refresh();
+}
+
 static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata)
 {
 	(void)userdata;
@@ -36,22 +62,34 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 	const char *labels[] = {"[R] Replace", "[M] Merge", "[S] Skip", "[Esc] Cancel"};
 	int selected = 3; /* Enter alone must never overwrite anything. */
 	bool confirm = false;
+	bool repaint = true;
 
 	for (;;) {
 		if (g_state.interrupt)
 			break;
-		int height = 19, width = MIN(COLS, 100);
-		if (LINES < height || width < 64) {
-			printmsg("Conflict: enlarge terminal to 64x19; Esc cancels");
+		cm_canvas(repaint);
+		repaint = false;
+		int height = 19, width = MIN(xcols, 100);
+		if (xlines < height || width < 64) {
+			/* Stay on the first row and leave the last column unused to avoid
+			 * wrapping/scrolling even in a one-row terminal. */
+			const char *notice = xcols >= 48 ? "Conflict: enlarge terminal to 64x19; Esc cancels"
+				: xcols >= 30 ? "Enlarge to 64x19; Esc cancels" : "Resize; Esc cancels";
+			if (xcols > 1)
+				mvaddnstr(0, 0, notice, xcols - 1);
 			refresh();
 			cleartimeout();
 			int key = getch();
 			settimeout();
 			if (key == ESC || key == 'q' || key == CONTROL('C'))
 				break;
+			if (key == KEY_RESIZE) {
+				repaint = true;
+				confirm = false;
+			}
 			continue;
 		}
-		WINDOW *win = newwin(height, width, (LINES - height) / 2, (COLS - width) / 2);
+		WINDOW *win = newwin(height, width, (xlines - height) / 2, (xcols - width) / 2);
 		if (!win)
 			break;
 		keypad(win, TRUE);
@@ -97,6 +135,7 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 		touchwin(stdscr);
 		if (key == KEY_RESIZE) {
 			confirm = false;
+			repaint = true;
 			continue;
 		}
 		if (confirm) {
@@ -135,7 +174,7 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			}
 		}
 	}
-	refresh();
+	cm_restore_browser();
 	return result;
 }
 

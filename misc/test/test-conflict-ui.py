@@ -4,6 +4,9 @@ import fcntl
 import os
 from pathlib import Path
 import select
+import shlex
+import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -14,8 +17,68 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(os.environ.get("NNN_TEST_BINARY", ROOT / "nnn")).resolve()
 
+# Capture ncurses' physical screen, rather than accepting a substring anywhere
+# in the terminal history. No production hooks or third-party emulator needed.
+SCREEN_HARNESS = r'''
+#define wgetch cm_audit_wgetch
+#define main cm_nnn_main
+#include NNN_TEST_SOURCE
+#undef main
+#undef wgetch
+extern int wgetch(WINDOW *);
+
+int cm_audit_wgetch(WINDOW *win)
+{
+    const char *path = getenv("NNN_TEST_SCREEN");
+    if (path) {
+        int rows, cols, y, x;
+        getmaxyx(curscr, rows, cols);
+        getyx(curscr, y, x);
+        char temporary[4096];
+        snprintf(temporary, sizeof(temporary), "%s.tmp", path);
+        FILE *file = fopen(temporary, "wb");
+        if (file) {
+            fprintf(file, "%d %d\n", rows, cols);
+            for (int row = 0; row < rows; ++row) {
+                for (int col = 0; col < cols; ++col) {
+                    unsigned int ch = mvwinch(curscr, row, col) & A_CHARTEXT;
+                    fputc(ch >= 32 && ch < 127 ? (int)ch : '?', file);
+                }
+                fputc('\n', file);
+            }
+            fclose(file);
+            rename(temporary, path);
+        }
+        wmove(curscr, y, x);
+    }
+    return wgetch(win);
+}
+
+int main(int argc, char **argv) { return cm_nnn_main(argc, argv); }
+'''
+
 
 class ConflictUITest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory(prefix="nnn-screen-")
+        cls.addClassCleanup(cls.build.cleanup)
+        harness = Path(cls.build.name) / "screen.c"
+        harness.write_text(SCREEN_HARNESS)
+        cls.screen_binary = Path(cls.build.name) / "nnn-screen"
+        source = Path(os.environ.get("NNN_TEST_SOURCE", ROOT / "src/nnn.c")).resolve()
+        curses = "-lncurses"
+        if shutil.which("pkg-config"):
+            flags = subprocess.run(["pkg-config", "--cflags", "--libs", "ncursesw"],
+                                   capture_output=True, text=True)
+            if flags.returncode == 0:
+                curses = flags.stdout
+        subprocess.run(shlex.split(os.environ.get("CC", "cc")) + [
+            "-std=c11", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-DNORL", "-O1",
+            '-DNNN_TEST_SOURCE="' + str(source) + '"', str(harness),
+            str(source.with_name("conflict.c")), "-o", str(cls.screen_binary),
+            *shlex.split(curses), "-lpthread"], check=True)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="nnn-ui-", dir="/tmp")
         self.addCleanup(self.temp.cleanup)
@@ -48,14 +111,18 @@ class ConflictUITest(unittest.TestCase):
         b.write_text("old")
         return a, b
 
-    def start(self, sources, move=False, rows=28, cols=100):
+    def start(self, sources, move=False, rows=28, cols=100, audit=False):
         self.selection.write_bytes(b"\0".join(os.fsencode(p) for p in sources))
         self.master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         env = {k: v for k, v in os.environ.items() if not k.startswith("NNN_")}
         env.update(TERM="xterm-256color", XDG_CONFIG_HOME=str(self.config),
                    NNN_SEL=str(self.selection), NNN_TRASH="", LANG="en_US.UTF-8")
-        self.proc = subprocess.Popen([str(BIN), "-Q", str(self.dst)], stdin=slave,
+        self.snapshot = self.root / "screen.txt"
+        if audit:
+            env["NNN_TEST_SCREEN"] = str(self.snapshot)
+        binary = self.screen_binary if audit else BIN
+        self.proc = subprocess.Popen([str(binary), "-Q", str(self.dst)], stdin=slave,
                                      stdout=slave, stderr=slave, env=env, start_new_session=True)
         os.close(slave)
         self.wait_for(b"target")
@@ -77,6 +144,32 @@ class ConflictUITest(unittest.TestCase):
                     break
                 self.output += data
         self.assertIn(text, self.output, self.output.decode(errors="replace"))
+
+    def screen(self, rows, cols, text):
+        deadline = time.monotonic() + 6
+        last = ""
+        while time.monotonic() < deadline:
+            if self.snapshot.exists():
+                last = self.snapshot.read_text()
+                if last.startswith(f"{rows} {cols}\n") and text in last:
+                    return last.splitlines()[1:]
+            # Drain terminal output so rendering cannot block behind the PTY.
+            if select.select([self.master], [], [], 0.05)[0]:
+                self.output += os.read(self.master, 65536)
+        self.fail(f"Expected {rows}x{cols} screen containing {text!r}:\n{last}")
+
+    def resize(self, rows, cols):
+        self.output = b""
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        os.kill(self.proc.pid, signal.SIGWINCH)
+
+    def assert_clean_dialog(self, rows, cols):
+        screen = self.screen(rows, cols, "Conflict Manager")
+        top, left = (rows - 19) // 2, (cols - min(cols, 100)) // 2
+        for row, line in enumerate(screen):
+            outside = line if row < top or row >= top + 19 else line[:left] + line[left + min(cols, 100):]
+            self.assertFalse(outside.strip(), f"Old window outside current dialog, row {row}: {line!r}")
+        self.assertEqual("\n".join(screen).count("Conflict Manager"), 1)
 
     def finish(self):
         self.send(b"x")  # dismiss operation summary
@@ -259,6 +352,36 @@ class ConflictUITest(unittest.TestCase):
         self.send(b"y")
         self.wait_for(b"Finished")
         self.assertEqual(b.read_text(), "new")
+        self.finish()
+
+    def test_repeated_resize_removes_old_windows(self):
+        a, b = self.pair()
+        self.start([a], rows=28, cols=100, audit=True)
+        self.screen(28, 100, "Conflict Manager")
+        for rows, cols in ((36, 131), (61, 223), (25, 80), (48, 191), (19, 64)):
+            self.resize(rows, cols)
+            self.assert_clean_dialog(rows, cols)
+        self.send(b"\x1b")
+        screen = "\n".join(self.screen(19, 64, "Cancelled"))
+        self.assertNotIn("Conflict Manager", screen)
+        self.assertNotIn("qqqqqqqq", screen)
+        self.assertEqual(b.read_text(), "old")
+        self.finish()
+
+    def test_shrink_from_dialog_shows_complete_clean_notice(self):
+        a, b = self.pair()
+        self.start([a], audit=True)
+        self.screen(28, 100, "Conflict Manager")
+        self.resize(11, 60)
+        screen = self.screen(11, 60, "enlarge terminal")
+        self.assertIn("64x19", screen[0])
+        self.assertIn("Esc cancels", screen[0])
+        self.assertFalse(any(line.strip() for line in screen[1:]), screen)
+        self.resize(48, 191)
+        self.assert_clean_dialog(48, 191)
+        self.send(b"\x1b")
+        self.screen(48, 191, "Cancelled")
+        self.assertEqual(b.read_text(), "old")
         self.finish()
 
 
