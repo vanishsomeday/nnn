@@ -9,23 +9,111 @@ static const char *cm_type(mode_t mode)
 	       : S_ISLNK(mode) ? "symlink" : "special";
 }
 
-/* Escape control characters so filenames cannot alter the dialog layout. */
-static void cm_ui_path(WINDOW *win, int row, int width, const char *label, const char *path)
+/* Render paths in terminal cells: escape controls and retain the useful end. */
+static void cm_ui_fit(WINDOW *win, int row, int col, int width,
+		      const char *text, bool tail)
 {
-	wmove(win, row, 2);
-	waddstr(win, label);
 	char escaped[PATH_MAX * 2];
-	size_t used = 0;
-	for (const unsigned char *p = (const unsigned char *)path; *p && used + 2 < sizeof(escaped); ++p) {
-		if (*p < 32 || *p == 127) {
+	size_t used = 0, remaining = strlen(text);
+	int cells = 0;
+
+	while (remaining && used + MB_LEN_MAX + 2 < sizeof(escaped)) {
+		wchar_t wc;
+		mbstate_t state = {0};
+		size_t len = mbrtowc(&wc, text, remaining, &state);
+		int span;
+		if ((unsigned char)*text < 32 || (unsigned char)*text == 127) {
 			escaped[used++] = '^';
-			escaped[used++] = *p == 127 ? '?' : (char)(*p + 64);
+			escaped[used++] = *text == 127 ? '?' : (char)(*text + 64);
+			len = 1;
+			span = 2;
+		} else if (len == (size_t)-1 || len == (size_t)-2 || !len || (span = wcwidth(wc)) < 0) {
+			escaped[used++] = '?';
+			len = 1;
+			span = 1;
 		} else {
-			escaped[used++] = (char)*p;
+			memcpy(escaped + used, text, len);
+			used += len;
 		}
+		cells += span;
+		text += len;
+		remaining -= len;
 	}
 	escaped[used] = '\0';
-	waddnstr(win, escaped, width - 4 - (int)strlen(label));
+	if (width <= 0)
+		return;
+
+	const char *visible = escaped;
+	wmove(win, row, col);
+	if (tail && cells > width && width > 3) {
+		while (cells > width - 3 && *visible) {
+			wchar_t wc;
+			mbstate_t state = {0};
+			size_t len = mbrtowc(&wc, visible, used - (size_t)(visible - escaped), &state);
+			if (len == (size_t)-1 || len == (size_t)-2 || !len)
+				break;
+			cells -= MAX(0, wcwidth(wc));
+			visible += len;
+		}
+		waddstr(win, "...");
+		width -= 3;
+	}
+	size_t bytes = 0;
+	cells = 0;
+	while (visible[bytes]) {
+		wchar_t wc;
+		mbstate_t state = {0};
+		size_t len = mbrtowc(&wc, visible + bytes,
+				    used - (size_t)(visible - escaped) - bytes, &state);
+		if (len == (size_t)-1 || len == (size_t)-2 || !len)
+			break;
+		int span = MAX(0, wcwidth(wc));
+		if (cells + span > width)
+			break;
+		cells += span;
+		bytes += len;
+	}
+	waddnstr(win, visible, (int)bytes);
+}
+
+static void cm_ui_path(WINDOW *win, int row, int width, const char *label, const char *path)
+{
+	mvwaddstr(win, row, 2, label);
+	cm_ui_fit(win, row, 2 + (int)strlen(label), width - 4 - (int)strlen(label), path, true);
+}
+
+static void cm_ui_size(const struct stat *sb, char *size, size_t len)
+{
+	if (!S_ISREG(sb->st_mode)) {
+		snprintf(size, len, "--");
+		return;
+	}
+	const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
+	double value = (double)sb->st_size;
+	size_t unit = 0;
+	while (value >= 1024 && unit + 1 < ELEMENTS(units)) {
+		value /= 1024;
+		++unit;
+	}
+	if (unit)
+		snprintf(size, len, "%.1f %s", value, units[unit]);
+	else
+		snprintf(size, len, "%lld B", (long long)sb->st_size);
+}
+
+static void cm_ui_metadata(WINDOW *win, int col, int width, const struct stat *sb)
+{
+	char value[64], size[32], modified[32] = "unavailable";
+	struct tm tm;
+	cm_ui_size(sb, size, sizeof(size));
+	if (localtime_r(&sb->st_mtime, &tm))
+		strftime(modified, sizeof(modified), "%Y-%m-%d %H:%M", &tm);
+	snprintf(value, sizeof(value), "Type     %s", cm_type(sb->st_mode));
+	cm_ui_fit(win, 6, col, width, value, false);
+	snprintf(value, sizeof(value), "Size     %s", size);
+	cm_ui_fit(win, 7, col, width, value, false);
+	snprintf(value, sizeof(value), "Modified %s", modified);
+	cm_ui_fit(win, 8, col, width, value, false);
 }
 
 /* delwin() releases a window; it does not erase that window from the terminal.
@@ -94,41 +182,57 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			break;
 		keypad(win, TRUE);
 		box(win, 0, 0);
+		wattron(win, A_BOLD);
 		mvwprintw(win, 1, 2, "Conflict Manager | %s | conflict #%zu",
 			  item->moving ? "MOVE" : "COPY", item->conflicts);
-		cm_ui_path(win, 3, width, "Source: ", item->src);
-		cm_ui_path(win, 4, width, "Target: ", item->dst);
-		mvwprintw(win, 6, 2, "%-15s %-20s %s", "", "Source", "Target");
-		mvwprintw(win, 7, 2, "%-15s %-20s %s", "Type", cm_type(item->source.st_mode), cm_type(item->target.st_mode));
-		mvwprintw(win, 8, 2, "%-15s %-20lld %lld", "Bytes (stat)",
-			  (long long)item->source.st_size, (long long)item->target.st_size);
-		char a[32] = "unavailable", b[32] = "unavailable";
-		struct tm tm;
-		if (localtime_r(&item->source.st_mtime, &tm))
-			strftime(a, sizeof(a), "%Y-%m-%d %H:%M", &tm);
-		if (localtime_r(&item->target.st_mtime, &tm))
-			strftime(b, sizeof(b), "%Y-%m-%d %H:%M", &tm);
-		mvwprintw(win, 9, 2, "%-15s %-20s %s", "Modified", a, b);
+		int right = width / 2 + 1;
+		int column = (width - 5) / 2;
+		mvwaddstr(win, 3, 2, "Source");
+		mvwaddstr(win, 3, right, "Target");
+		wattroff(win, A_BOLD);
+		cm_ui_fit(win, 4, 2, column, item->src, true);
+		cm_ui_fit(win, 4, right, column, item->dst, true);
+		cm_ui_metadata(win, 2, column, &item->source);
+		cm_ui_metadata(win, right, column, &item->target);
+		wattron(win, A_DIM);
+		mvwhline(win, 9, 2, ACS_HLINE, width - 4);
+		wattroff(win, A_DIM);
 		int col = 2;
 		for (int i = 0; i < 4; ++i) {
 			if (i == selected)
-				wattron(win, A_REVERSE);
+				wattron(win, A_REVERSE | A_BOLD);
 			if (i == 1 && !item->merge_allowed)
 				wattron(win, A_DIM);
-			mvwaddstr(win, 11, col, labels[i]);
-			wattroff(win, A_REVERSE | A_DIM);
+			mvwaddstr(win, 10, col, labels[i]);
+			wattroff(win, A_REVERSE | A_BOLD | A_DIM);
 			col += (int)strlen(labels[i]) + 2;
 		}
-		mvwprintw(win, 12, 2, "[%c] All remaining conflicts of the same types (Space)", result.apply_all ? 'x' : ' ');
-		const char *hint = selected == 0 ? "Replace removes the target, including target-only children."
-			: selected == 1 ? "Merge keeps target-only children; nested conflicts ask again."
-			: selected == 2 ? "Skip keeps this target and leaves the source unchanged."
-			: "Cancel stops remaining work; completed work is not undone.";
-		mvwaddnstr(win, 14, 2, hint, width - 4);
-		mvwprintw(win, 15, 2, "Done: %zu  Skipped: %zu | sizes are not recursive",
-			  item->completed, item->skipped);
-		mvwaddnstr(win, 17, 2, confirm ? "Replace target? Y confirms; any other key returns."
-			  : "Tab / arrows: choose | Enter: confirm | R M S: choose", width - 4);
+		const char *hint = selected == 0 ? "Replace target; target-only contents are removed."
+			: selected == 1 ? "Keep both folders' contents; ask on nested conflicts."
+			: selected == 2 ? "Keep this target; leave the source unchanged."
+			: "Stop remaining work; completed files stay.";
+		if (confirm)
+			wattron(win, A_BOLD);
+		cm_ui_fit(win, 11, 2, width - 4, confirm
+			  ? "Replace target? Y confirms; any other key returns." : hint, false);
+		wattroff(win, A_BOLD);
+		char scope[96];
+		snprintf(scope, sizeof(scope), "[%c] Apply to all %s -> %s conflicts",
+			 result.apply_all ? 'x' : ' ', cm_type(item->source.st_mode),
+			 cm_type(item->target.st_mode));
+		cm_ui_fit(win, 13, 2, width - 4, scope, false);
+		if (result.apply_all) {
+			wattron(win, A_DIM);
+			mvwaddstr(win, 14, 6, "This operation only.");
+			wattroff(win, A_DIM);
+		}
+		if (item->completed || item->skipped)
+			mvwprintw(win, 15, 2, "Done %zu   Skipped %zu", item->completed, item->skipped);
+		wattron(win, A_DIM);
+		cm_ui_fit(win, 17, 2, width - 4, confirm
+			  ? "Y Replace   Any other key Back   Esc Cancel"
+			  : "Tab/arrows Choose   Enter Confirm   Space All   Esc Cancel", false);
+		wattroff(win, A_DIM);
 		wrefresh(win);
 		int key = wgetch(win);
 		delwin(win);

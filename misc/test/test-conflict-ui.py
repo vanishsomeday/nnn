@@ -385,5 +385,77 @@ class ConflictUITest(unittest.TestCase):
         self.finish()
 
 
+    def test_compact_comparison_at_minimum_width(self):
+        a, b = self.pair("x" * 140 + "-report.txt")
+        b.write_bytes(b"o" * 4096)
+        self.start([a], rows=19, cols=64, audit=True)
+        screen = self.screen(19, 64, "Apply to all")
+        self.assert_clean_dialog(19, 64)
+        self.assertIn("Source", screen[3][:32])
+        self.assertIn("Target", screen[3][32:])
+        self.assertEqual(screen[4].count("report.txt"), 2)
+        self.assertIn("...", screen[4][:32])
+        self.assertIn("3 B", screen[7][:32])
+        self.assertIn("4.0 KiB", screen[7][32:])
+        self.assertIn("[Esc] Cancel", screen[10])
+        self.assertIn("Space All", screen[17])
+        self.assertNotIn("sizes are not recursive", "\n".join(screen))
+        self.assertNotIn("Done 0", "\n".join(screen))
+        self.send(b"\r")
+        self.wait_for(b"Cancelled")
+        self.assertEqual(b.stat().st_size, 4096)
+        self.finish()
+
+    def test_directory_comparison_omits_misleading_byte_totals(self):
+        a, b = self.src / "docs", self.dst / "docs"
+        a.mkdir()
+        b.mkdir()
+        (a / "new.txt").write_bytes(b"a" * 8192)
+        (b / "keep.txt").write_text("keep")
+        self.start([a], audit=True)
+        screen = self.screen(28, 100, "Apply to all")
+        top = (28 - 19) // 2
+        self.assertIn("directory", screen[top + 6])
+        self.assertEqual(screen[top + 7].count("--"), 2)
+        self.assertIn("directory -> directory", screen[top + 13])
+        self.send(b"\x1b")
+        self.wait_for(b"Cancelled")
+        self.assertTrue((b / "keep.txt").exists())
+        self.finish()
+
+    def test_help_tracks_selection_and_apply_all_scope(self):
+        a, b = self.pair()
+        self.start([a], audit=True)
+        self.screen(28, 100, "Stop remaining work")
+        self.send(b"r")
+        screen = self.screen(28, 100, "target-only contents")
+        self.assertNotIn("Stop remaining work", "\n".join(screen))
+        self.send(b" ")
+        screen = self.screen(28, 100, "This operation only.")
+        self.assertIn("[x] Apply to all file -> file conflicts", "\n".join(screen))
+        self.send(b"\r")
+        self.screen(28, 100, "Y confirms")
+        self.assertEqual(b.read_text(), "old")
+        self.send(b"n")
+        self.screen(28, 100, "target-only contents")
+        self.assertEqual(b.read_text(), "old")
+        self.send(b"\x1b")
+        self.wait_for(b"Cancelled")
+        self.finish()
+
+    def test_wide_filename_keeps_the_dialog_inside_its_bounds(self):
+        a, b = self.pair("\uac00\ub098" * 30 + "-report.txt")
+        self.start([a], rows=19, cols=64, audit=True)
+        screen = self.screen(19, 64, "Apply to all")
+        self.assert_clean_dialog(19, 64)
+        self.assertEqual(screen[4].count("report.txt"), 2)
+        self.assertIn("[Esc] Cancel", screen[10])
+        self.send(b"\r")
+        self.wait_for(b"Cancelled")
+        self.assertEqual(b.read_text(), "old")
+        self.finish()
+
+
+
 if __name__ == "__main__":
     unittest.main()
