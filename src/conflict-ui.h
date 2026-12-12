@@ -166,7 +166,8 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			if (xcols > 1)
 				mvaddnstr(0, 0, notice, xcols - 1);
 			refresh();
-			cleartimeout();
+			/* Poll so SIGINT during repaint cannot leave input blocked. */
+			wtimeout(stdscr, 100);
 			int key = getch();
 			settimeout();
 			if (key == ESC || key == 'q' || key == CONTROL('C'))
@@ -181,6 +182,7 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 		if (!win)
 			break;
 		keypad(win, TRUE);
+		wtimeout(win, 100);
 		box(win, 0, 0);
 		wattron(win, A_BOLD);
 		mvwprintw(win, 1, 2, "Conflict Manager | %s | conflict #%zu",

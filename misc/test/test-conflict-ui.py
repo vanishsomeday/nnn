@@ -145,6 +145,10 @@ class ConflictUITest(unittest.TestCase):
                 self.output += data
         self.assertIn(text, self.output, self.output.decode(errors="replace"))
 
+    def wait_for_dialog(self):
+        self.wait_for(b"Conflict Manager")
+        self.wait_for(b"Esc Cancel")  # last dialog row: the whole frame has arrived
+
     def screen(self, rows, cols, text):
         deadline = time.monotonic() + 6
         last = ""
@@ -191,7 +195,7 @@ class ConflictUITest(unittest.TestCase):
     def test_replace_requires_confirmation(self):
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.assertIn(b"Source", self.output)
         self.assertIn(b"Modified", self.output)
         self.send(b"r\r")
@@ -206,7 +210,7 @@ class ConflictUITest(unittest.TestCase):
     def test_enter_defaults_to_cancel(self):
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\r")
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
@@ -233,7 +237,7 @@ class ConflictUITest(unittest.TestCase):
         (b / "common").write_text("old")
         (b / "keep").write_text("keep")
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"m\r")
         self.wait_for(b"conflict #2")
         self.send(b"r\r")
@@ -248,7 +252,7 @@ class ConflictUITest(unittest.TestCase):
         a, b = self.pair("a")
         c, d = self.pair("b")
         self.start([a, c])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"s \r")
         self.wait_for(b"Finished")
         self.assertIn(b"skipped 2", self.output)
@@ -259,7 +263,7 @@ class ConflictUITest(unittest.TestCase):
     def test_escape_cancels(self):
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\x1b")
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
@@ -268,7 +272,7 @@ class ConflictUITest(unittest.TestCase):
     def test_tab_selection_and_move_replace(self):
         a, b = self.pair()
         self.start([a], move=True)
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\t\r")
         self.wait_for(b"Y confirms")
         self.send(b"y")
@@ -280,7 +284,7 @@ class ConflictUITest(unittest.TestCase):
     def test_arrow_selection_skip(self):
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\x1bOD\r")  # application-mode left arrow: Cancel -> Skip
         self.wait_for(b"Finished")
         self.assertIn(b"skipped 1", self.output)
@@ -292,7 +296,7 @@ class ConflictUITest(unittest.TestCase):
         first.write_text("first")
         a, b = self.pair()
         self.start([first, a], move=True)
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\x1b")
         self.wait_for(b"Cancelled")
         self.assertFalse(first.exists())
@@ -314,7 +318,7 @@ class ConflictUITest(unittest.TestCase):
         import signal
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for(b"Conflict Manager")  # may interrupt while the rest is painting
         os.kill(self.proc.pid, signal.SIGINT)
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
@@ -327,7 +331,7 @@ class ConflictUITest(unittest.TestCase):
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 100, 0, 0))
         import signal
         os.kill(self.proc.pid, signal.SIGWINCH)
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"\x1b")
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
@@ -336,7 +340,7 @@ class ConflictUITest(unittest.TestCase):
     def test_minimum_terminal_size(self):
         a, b = self.pair()
         self.start([a], rows=19, cols=64)
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.send(b"s\r")
         self.wait_for(b"Finished")
         self.assertEqual(b.read_text(), "old")
@@ -345,7 +349,7 @@ class ConflictUITest(unittest.TestCase):
     def test_control_character_filename_is_escaped(self):
         a, b = self.pair("line\nbreak")
         self.start([a])
-        self.wait_for(b"Conflict Manager")
+        self.wait_for_dialog()
         self.assertIn(b"line^Jbreak", self.output)
         self.send(b"r\r")
         self.wait_for(b"Y confirms")
@@ -451,6 +455,17 @@ class ConflictUITest(unittest.TestCase):
         self.assertEqual(screen[4].count("report.txt"), 2)
         self.assertIn("[Esc] Cancel", screen[10])
         self.send(b"\r")
+        self.wait_for(b"Cancelled")
+        self.assertEqual(b.read_text(), "old")
+        self.finish()
+
+
+
+    def test_sigint_cancels_small_terminal(self):
+        a, b = self.pair()
+        self.start([a], rows=12, cols=50)
+        self.wait_for(b"enlarge terminal")
+        os.kill(self.proc.pid, signal.SIGINT)
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
         self.finish()
