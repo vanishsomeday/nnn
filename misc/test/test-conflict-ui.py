@@ -146,7 +146,7 @@ class ConflictUITest(unittest.TestCase):
         self.assertIn(text, self.output, self.output.decode(errors="replace"))
 
     def wait_for_dialog(self):
-        self.wait_for(b"Conflict Manager")
+        self.wait_for(b"conflict #")
         self.wait_for(b"Esc Cancel")  # last dialog row: the whole frame has arrived
 
     def screen(self, rows, cols, text):
@@ -168,12 +168,12 @@ class ConflictUITest(unittest.TestCase):
         os.kill(self.proc.pid, signal.SIGWINCH)
 
     def assert_clean_dialog(self, rows, cols):
-        screen = self.screen(rows, cols, "Conflict Manager")
-        top, left = (rows - 19) // 2, (cols - min(cols, 100)) // 2
+        screen = self.screen(rows, cols, "conflict #")
+        top, left = (rows - 17) // 2, (cols - min(cols, 100)) // 2
         for row, line in enumerate(screen):
-            outside = line if row < top or row >= top + 19 else line[:left] + line[left + min(cols, 100):]
+            outside = line if row < top or row >= top + 17 else line[:left] + line[left + min(cols, 100):]
             self.assertFalse(outside.strip(), f"Old window outside current dialog, row {row}: {line!r}")
-        self.assertEqual("\n".join(screen).count("Conflict Manager"), 1)
+        self.assertEqual("\n".join(screen).count("conflict #"), 1)
 
     def finish(self):
         self.send(b"x")  # dismiss operation summary
@@ -318,7 +318,7 @@ class ConflictUITest(unittest.TestCase):
         import signal
         a, b = self.pair()
         self.start([a])
-        self.wait_for(b"Conflict Manager")  # may interrupt while the rest is painting
+        self.wait_for(b"conflict #")  # may interrupt while the rest is painting
         os.kill(self.proc.pid, signal.SIGINT)
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
@@ -339,7 +339,7 @@ class ConflictUITest(unittest.TestCase):
 
     def test_minimum_terminal_size(self):
         a, b = self.pair()
-        self.start([a], rows=19, cols=64)
+        self.start([a], rows=17, cols=64)
         self.wait_for_dialog()
         self.send(b"s\r")
         self.wait_for(b"Finished")
@@ -361,13 +361,13 @@ class ConflictUITest(unittest.TestCase):
     def test_repeated_resize_removes_old_windows(self):
         a, b = self.pair()
         self.start([a], rows=28, cols=100, audit=True)
-        self.screen(28, 100, "Conflict Manager")
-        for rows, cols in ((36, 131), (61, 223), (25, 80), (48, 191), (19, 64)):
+        self.screen(28, 100, "conflict #")
+        for rows, cols in ((36, 131), (61, 223), (25, 80), (48, 191), (17, 64)):
             self.resize(rows, cols)
             self.assert_clean_dialog(rows, cols)
         self.send(b"\x1b")
-        screen = "\n".join(self.screen(19, 64, "Cancelled"))
-        self.assertNotIn("Conflict Manager", screen)
+        screen = "\n".join(self.screen(17, 64, "Cancelled"))
+        self.assertNotIn("conflict #", screen)
         self.assertNotIn("qqqqqqqq", screen)
         self.assertEqual(b.read_text(), "old")
         self.finish()
@@ -375,10 +375,10 @@ class ConflictUITest(unittest.TestCase):
     def test_shrink_from_dialog_shows_complete_clean_notice(self):
         a, b = self.pair()
         self.start([a], audit=True)
-        self.screen(28, 100, "Conflict Manager")
+        self.screen(28, 100, "conflict #")
         self.resize(11, 60)
         screen = self.screen(11, 60, "enlarge terminal")
-        self.assertIn("64x19", screen[0])
+        self.assertIn("64x17", screen[0])
         self.assertIn("Esc cancels", screen[0])
         self.assertFalse(any(line.strip() for line in screen[1:]), screen)
         self.resize(48, 191)
@@ -392,9 +392,9 @@ class ConflictUITest(unittest.TestCase):
     def test_compact_comparison_at_minimum_width(self):
         a, b = self.pair("x" * 140 + "-report.txt")
         b.write_bytes(b"o" * 4096)
-        self.start([a], rows=19, cols=64, audit=True)
-        screen = self.screen(19, 64, "Apply to all")
-        self.assert_clean_dialog(19, 64)
+        self.start([a], rows=17, cols=64, audit=True)
+        screen = self.screen(17, 64, "All remaining")
+        self.assert_clean_dialog(17, 64)
         self.assertIn("Source", screen[3][:32])
         self.assertIn("Target", screen[3][32:])
         self.assertEqual(screen[4].count("report.txt"), 2)
@@ -402,7 +402,8 @@ class ConflictUITest(unittest.TestCase):
         self.assertIn("3 B", screen[7][:32])
         self.assertIn("4.0 KiB", screen[7][32:])
         self.assertIn("[Esc] Cancel", screen[10])
-        self.assertIn("Space All", screen[17])
+        self.assertIn("(Space)", screen[13])
+        self.assertIn("Esc Cancel", screen[15])
         self.assertNotIn("sizes are not recursive", "\n".join(screen))
         self.assertNotIn("Done 0", "\n".join(screen))
         self.send(b"\r")
@@ -417,11 +418,11 @@ class ConflictUITest(unittest.TestCase):
         (a / "new.txt").write_bytes(b"a" * 8192)
         (b / "keep.txt").write_text("keep")
         self.start([a], audit=True)
-        screen = self.screen(28, 100, "Apply to all")
-        top = (28 - 19) // 2
+        screen = self.screen(28, 100, "All remaining")
+        top = (28 - 17) // 2
         self.assertIn("directory", screen[top + 6])
         self.assertEqual(screen[top + 7].count("--"), 2)
-        self.assertIn("directory -> directory", screen[top + 13])
+        self.assertIn("All remaining directory conflicts", screen[top + 13])
         self.send(b"\x1b")
         self.wait_for(b"Cancelled")
         self.assertTrue((b / "keep.txt").exists())
@@ -435,8 +436,8 @@ class ConflictUITest(unittest.TestCase):
         screen = self.screen(28, 100, "target-only contents")
         self.assertNotIn("Stop remaining work", "\n".join(screen))
         self.send(b" ")
-        screen = self.screen(28, 100, "This operation only.")
-        self.assertIn("[x] Apply to all file -> file conflicts", "\n".join(screen))
+        screen = self.screen(28, 100, "[x] All remaining")
+        self.assertIn("[x] All remaining file conflicts", "\n".join(screen))
         self.send(b"\r")
         self.screen(28, 100, "Y confirms")
         self.assertEqual(b.read_text(), "old")
@@ -449,9 +450,9 @@ class ConflictUITest(unittest.TestCase):
 
     def test_wide_filename_keeps_the_dialog_inside_its_bounds(self):
         a, b = self.pair("\uac00\ub098" * 30 + "-report.txt")
-        self.start([a], rows=19, cols=64, audit=True)
-        screen = self.screen(19, 64, "Apply to all")
-        self.assert_clean_dialog(19, 64)
+        self.start([a], rows=17, cols=64, audit=True)
+        screen = self.screen(17, 64, "All remaining")
+        self.assert_clean_dialog(17, 64)
         self.assertEqual(screen[4].count("report.txt"), 2)
         self.assertIn("[Esc] Cancel", screen[10])
         self.send(b"\r")
@@ -468,6 +469,22 @@ class ConflictUITest(unittest.TestCase):
         os.kill(self.proc.pid, signal.SIGINT)
         self.wait_for(b"Cancelled")
         self.assertEqual(b.read_text(), "old")
+        self.finish()
+
+
+
+    def test_replace_confirmation_waits_for_user(self):
+        a, b = self.pair()
+        self.start([a], audit=True)
+        self.screen(28, 100, "All remaining")
+        self.send(b"r\r")
+        self.screen(28, 100, "Y confirms")
+        time.sleep(0.35)  # the input poll must not dismiss the confirmation
+        self.screen(28, 100, "Y confirms")
+        self.assertEqual(b.read_text(), "old")
+        self.send(b"y")
+        self.wait_for(b"Finished")
+        self.assertEqual(b.read_text(), "new")
         self.finish()
 
 

@@ -101,19 +101,20 @@ static void cm_ui_size(const struct stat *sb, char *size, size_t len)
 		snprintf(size, len, "%lld B", (long long)sb->st_size);
 }
 
-static void cm_ui_metadata(WINDOW *win, int col, int width, const struct stat *sb)
+static void cm_ui_metadata(WINDOW *win, int col, int width,
+			   const struct stat *sb, const struct stat *other)
 {
-	char value[64], size[32], modified[32] = "unavailable";
+	char size[32], modified[32] = "unavailable";
 	struct tm tm;
 	cm_ui_size(sb, size, sizeof(size));
 	if (localtime_r(&sb->st_mtime, &tm))
 		strftime(modified, sizeof(modified), "%Y-%m-%d %H:%M", &tm);
-	snprintf(value, sizeof(value), "Type     %s", cm_type(sb->st_mode));
-	cm_ui_fit(win, 6, col, width, value, false);
-	snprintf(value, sizeof(value), "Size     %s", size);
-	cm_ui_fit(win, 7, col, width, value, false);
-	snprintf(value, sizeof(value), "Modified %s", modified);
-	cm_ui_fit(win, 8, col, width, value, false);
+	cm_ui_fit(win, 6, col, width, cm_type(sb->st_mode), false);
+	if (S_ISREG(sb->st_mode) && (!S_ISREG(other->st_mode) || sb->st_size != other->st_size))
+		wattron(win, A_BOLD);
+	cm_ui_fit(win, 7, col, width, size, false);
+	wattroff(win, A_BOLD);
+	cm_ui_fit(win, 8, col, width, modified, false);
 }
 
 /* delwin() releases a window; it does not erase that window from the terminal.
@@ -157,12 +158,12 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			break;
 		cm_canvas(repaint);
 		repaint = false;
-		int height = 19, width = MIN(xcols, 100);
+		int height = 17, width = MIN(xcols, 100);
 		if (xlines < height || width < 64) {
 			/* Stay on the first row and leave the last column unused to avoid
 			 * wrapping/scrolling even in a one-row terminal. */
-			const char *notice = xcols >= 48 ? "Conflict: enlarge terminal to 64x19; Esc cancels"
-				: xcols >= 30 ? "Enlarge to 64x19; Esc cancels" : "Resize; Esc cancels";
+			const char *notice = xcols >= 48 ? "Conflict: enlarge terminal to 64x17; Esc cancels"
+				: xcols >= 30 ? "Enlarge to 64x17; Esc cancels" : "Resize; Esc cancels";
 			if (xcols > 1)
 				mvaddnstr(0, 0, notice, xcols - 1);
 			refresh();
@@ -185,29 +186,34 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 		wtimeout(win, 100);
 		box(win, 0, 0);
 		wattron(win, A_BOLD);
-		mvwprintw(win, 1, 2, "Conflict Manager | %s | conflict #%zu",
+		mvwprintw(win, 1, 2, "%s | conflict #%zu",
 			  item->moving ? "MOVE" : "COPY", item->conflicts);
-		int right = width / 2 + 1;
-		int column = (width - 5) / 2;
-		mvwaddstr(win, 3, 2, "Source");
+		int left = 12, column = (width - 16) / 2;
+		int right = left + column + 2;
+		mvwaddstr(win, 3, left, "Source");
 		mvwaddstr(win, 3, right, "Target");
 		wattroff(win, A_BOLD);
-		cm_ui_fit(win, 4, 2, column, item->src, true);
+		cm_ui_fit(win, 4, left, column, item->src, true);
 		cm_ui_fit(win, 4, right, column, item->dst, true);
-		cm_ui_metadata(win, 2, column, &item->source);
-		cm_ui_metadata(win, right, column, &item->target);
+		mvwaddstr(win, 6, 2, "Type");
+		mvwaddstr(win, 7, 2, "Size");
+		mvwaddstr(win, 8, 2, "Modified");
+		cm_ui_metadata(win, left, column, &item->source, &item->target);
+		cm_ui_metadata(win, right, column, &item->target, &item->source);
 		wattron(win, A_DIM);
 		mvwhline(win, 9, 2, ACS_HLINE, width - 4);
 		wattroff(win, A_DIM);
-		int col = 2;
+		int slot = (width - 4) / 4;
 		for (int i = 0; i < 4; ++i) {
+			int col = 2 + slot * i;
 			if (i == selected)
 				wattron(win, A_REVERSE | A_BOLD);
 			if (i == 1 && !item->merge_allowed)
 				wattron(win, A_DIM);
-			mvwaddstr(win, 10, col, labels[i]);
+			mvwhline(win, 10, col, ' ', slot - 1);
+			int inset = (slot - 1 - (int)strlen(labels[i])) / 2;
+			mvwaddstr(win, 10, col + inset, labels[i]);
 			wattroff(win, A_REVERSE | A_BOLD | A_DIM);
-			col += (int)strlen(labels[i]) + 2;
 		}
 		const char *hint = selected == 0 ? "Replace target; target-only contents are removed."
 			: selected == 1 ? "Keep both folders' contents; ask on nested conflicts."
@@ -219,22 +225,19 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			  ? "Replace target? Y confirms; any other key returns." : hint, false);
 		wattroff(win, A_BOLD);
 		char scope[96];
-		snprintf(scope, sizeof(scope), "[%c] Apply to all %s -> %s conflicts",
-			 result.apply_all ? 'x' : ' ', cm_type(item->source.st_mode),
-			 cm_type(item->target.st_mode));
+		const char *from = cm_type(item->source.st_mode), *to = cm_type(item->target.st_mode);
+		if (!strcmp(from, to))
+			snprintf(scope, sizeof(scope), "[%c] All remaining %s conflicts  (Space)",
+				 result.apply_all ? 'x' : ' ', from);
+		else
+			snprintf(scope, sizeof(scope), "[%c] All remaining %s -> %s  (Space)",
+				 result.apply_all ? 'x' : ' ', from, to);
 		cm_ui_fit(win, 13, 2, width - 4, scope, false);
-		if (result.apply_all) {
-			wattron(win, A_DIM);
-			mvwaddstr(win, 14, 6, "This operation only.");
-			wattroff(win, A_DIM);
-		}
 		if (item->completed || item->skipped)
-			mvwprintw(win, 15, 2, "Done %zu   Skipped %zu", item->completed, item->skipped);
-		wattron(win, A_DIM);
-		cm_ui_fit(win, 17, 2, width - 4, confirm
+			mvwprintw(win, 14, 2, "Done %zu   Skipped %zu", item->completed, item->skipped);
+		cm_ui_fit(win, 15, 2, width - 4, confirm
 			  ? "Y Replace   Any other key Back   Esc Cancel"
-			  : "Tab/arrows Choose   Enter Confirm   Space All   Esc Cancel", false);
-		wattroff(win, A_DIM);
+			  : "Tab/arrows Choose   Enter Confirm   Esc Cancel", false);
 		wrefresh(win);
 		int key = wgetch(win);
 		delwin(win);
@@ -245,6 +248,8 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 			continue;
 		}
 		if (confirm) {
+			if (key == ERR)
+				continue;
 			confirm = false;
 			if (key == 'y' || key == 'Y') {
 				result.action = CM_REPLACE;
