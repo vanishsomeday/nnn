@@ -98,6 +98,7 @@ static int cm_revalidate(const char *path, const struct stat *snapshot, bool exi
 
 /* Only called for private staging trees or explicitly replaced/moved entries.
  * lstat means a symlink is unlinked; its referent is never traversed. */
+/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
 static int cm_remove(const char *path, unsigned int depth, bool private_tree)
 {
 	struct stat sb;
@@ -156,6 +157,7 @@ static int cm_metadata(const char *path, const struct stat *sb, bool symlink)
 }
 
 /* Copy to a private, absent staging path. No shell parsing or symlink following. */
+/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
 static int cm_copy(struct cm_context *ctx, const char *src, const char *dst, unsigned int depth)
 {
 	struct stat sb, after;
@@ -389,6 +391,7 @@ finish:
 	return ctx->cancelled ? 1 : ret;
 }
 
+/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
 static int cm_entry(struct cm_context *ctx, const char *src, const char *dst, unsigned int depth)
 {
 	struct stat source, target;
