@@ -57,8 +57,11 @@ static struct Decision decide(const struct ConflictItem *item, void *unused)
         *slash = 0;
         char backup[4096];
         snprintf(backup, sizeof(backup), "%s.saved", p);
-        rename(p, backup);
-        symlink(getenv("CM_REPLACE_PARENT"), p);
+        if (rename(p, backup) < 0 || symlink(getenv("CM_REPLACE_PARENT"), p) < 0) {
+            perror("replace target parent");
+            free(p);
+            exit(2);
+        }
         free(p);
     }
     char key = *script ? *script++ : 'c';
