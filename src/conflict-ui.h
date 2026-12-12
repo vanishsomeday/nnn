@@ -13,7 +13,7 @@ static const char *cm_type(mode_t mode)
 static void cm_ui_fit(WINDOW *win, int row, int col, int width,
 		      const char *text, bool tail)
 {
-	char escaped[PATH_MAX * 2];
+	char escaped[PATH_MAX * 2 + MB_LEN_MAX + 3];
 	size_t used = 0, remaining = strlen(text);
 	int cells = 0;
 
