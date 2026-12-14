@@ -96,9 +96,7 @@ static int cm_revalidate(const char *path, const struct stat *snapshot, bool exi
 	return -1;
 }
 
-/* Only called for private staging trees or explicitly replaced/moved entries.
- * lstat means a symlink is unlinked; its referent is never traversed. */
-/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
+/* NOLINTNEXTLINE(misc-no-recursion) */
 static int cm_remove(const char *path, unsigned int depth, bool private_tree)
 {
 	struct stat sb;
@@ -150,14 +148,12 @@ static int cm_metadata(const char *path, const struct stat *sb, bool symlink)
 #else
 	struct timespec times[2] = {sb->st_atim, sb->st_mtim};
 #endif
-	/* Never propagate setuid/setgid bits to a newly owned copy. */
 	if (!symlink && chmod(path, sb->st_mode & 0777) < 0)
 		return -1;
 	return utimensat(AT_FDCWD, path, times, symlink ? AT_SYMLINK_NOFOLLOW : 0);
 }
 
-/* Copy to a private, absent staging path. No shell parsing or symlink following. */
-/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
+/* NOLINTNEXTLINE(misc-no-recursion) */
 static int cm_copy(struct cm_context *ctx, const char *src, const char *dst, unsigned int depth)
 {
 	struct stat sb, after;
@@ -278,7 +274,7 @@ static int cm_copy(struct cm_context *ctx, const char *src, const char *dst, uns
 		closedir(dir);
 		errno = saved;
 	} else {
-		errno = ENOTSUP; /* Do not block on FIFOs or copy device nodes. */
+		errno = ENOTSUP;
 		return -1;
 	}
 	if (!ret && cm_revalidate(src, &sb, true) < 0)
@@ -308,7 +304,6 @@ static int cm_install(struct cm_context *ctx, const char *src, const char *dst,
 		errno = EAGAIN;
 		return cm_fail(ctx, dst);
 	}
-	/* Preserve inode/extended metadata for ordinary same-filesystem moves. */
 	if (ctx->moving && (!exists || (!S_ISDIR(source->st_mode) && !S_ISDIR(target->st_mode)))) {
 		if (cm_revalidate(src, source, true) < 0 || cm_revalidate(dst, target, exists) < 0) {
 			free(parent);
@@ -338,7 +333,6 @@ static int cm_install(struct cm_context *ctx, const char *src, const char *dst,
 		errno = ECANCELED;
 		goto finish;
 	}
-	/* Recheck after the user decision AND after potentially slow staging. */
 	if (lstat(parent, &parent_after) < 0 || !S_ISDIR(parent_after.st_mode)
 	    || !cm_same(&parent_before, &parent_after)) {
 		errno = EAGAIN;
@@ -354,7 +348,6 @@ static int cm_install(struct cm_context *ctx, const char *src, const char *dst,
 	if (rename(payload, dst) < 0) {
 		saved = errno;
 		if (backed_up && rename(backup, dst) < 0) {
-			/* Keep the backup intact and report its recoverable location. */
 			cm_fail(ctx, stage);
 			free(parent);
 			free(stage);
@@ -368,7 +361,6 @@ static int cm_install(struct cm_context *ctx, const char *src, const char *dst,
 	committed = true;
 	++ctx->completed;
 	if (ctx->moving) {
-		/* The source remains until the destination has been installed. */
 		if (cm_revalidate(src, source, true) < 0 || cm_remove(src, 0, false) < 0)
 			goto finish;
 	}
@@ -378,7 +370,6 @@ finish:
 	if (ret && !ctx->cancelled)
 		cm_fail(ctx, committed ? src : dst);
 	if (staged) {
-		/* An installed replacement's previous contents are removed only now. */
 		if (cm_remove(stage, 0, true) < 0 && errno != ENOENT && !ret) {
 			ret = cm_fail(ctx, stage);
 		}
@@ -391,7 +382,7 @@ finish:
 	return ctx->cancelled ? 1 : ret;
 }
 
-/* NOLINTNEXTLINE(misc-no-recursion): Traversal depth is bounded by CM_DEPTH_MAX. */
+/* NOLINTNEXTLINE(misc-no-recursion) */
 static int cm_entry(struct cm_context *ctx, const char *src, const char *dst, unsigned int depth)
 {
 	struct stat source, target;
@@ -493,7 +484,6 @@ int cm_transfer(struct cm_context *ctx, const char *source, const char *destinat
 
 	if (cm_stop(ctx))
 		return 1;
-	/* Canonicalize parents, not symlink entries. */
 	src = cm_strdup(source);
 	if (!src)
 		goto error;
@@ -536,7 +526,7 @@ int cm_transfer(struct cm_context *ctx, const char *source, const char *destinat
 		if (!canonical)
 			goto error;
 		if (cm_within(dst, canonical) || cm_within(canonical, dst)) {
-			errno = EINVAL; /* self, descendants, or replacing an ancestor */
+			errno = EINVAL;
 			goto error;
 		}
 	}

@@ -25,14 +25,12 @@ struct cm_context {
 	bool (*interrupted)(void *);
 	void *userdata;
 	bool moving, cancelled;
-	/* Policies are scoped by source/target type, never shared across operations. */
 	enum cm_action policy[4][4];
 	size_t conflicts, completed, skipped;
 	int error;
 	char error_path[4096];
 };
 
-/* 0: completed (possibly skipped), 1: cancelled, -1: error. */
 int cm_transfer(struct cm_context *ctx, const char *source, const char *destination_dir);
 
 #endif

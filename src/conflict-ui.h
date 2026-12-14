@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause */
-/* Included by nnn.c: UI adapter, deliberately separate from the POSIX engine. */
+
 #if defined(NNN_CONFLICT_UI_IMPLEMENTATION) && !defined(NNN_CONFLICT_UI_INCLUDED)
 #define NNN_CONFLICT_UI_INCLUDED
 
@@ -9,7 +9,6 @@ static const char *cm_type(mode_t mode)
 	       : S_ISLNK(mode) ? "symlink" : "special";
 }
 
-/* Render paths in terminal cells: escape controls and retain the useful end. */
 static void cm_ui_fit(WINDOW *win, int row, int col, int width,
 		      const char *text, bool tail)
 {
@@ -27,7 +26,8 @@ static void cm_ui_fit(WINDOW *win, int row, int col, int width,
 			escaped[used++] = *text == 127 ? '?' : (char)(*text + 64);
 			len = 1;
 			span = 2;
-		} else if (len == (size_t)-1 || len == (size_t)-2 || !len || (span = wcwidth(wc)) < 0) {
+		} else if (len == (size_t)-1 || len == (size_t)-2 || !len
+			   || (span = wcwidth(wc)) < 0) {
 			escaped[used++] = '?';
 			len = 1;
 			span = 1;
@@ -76,10 +76,12 @@ static void cm_ui_fit(WINDOW *win, int row, int col, int width,
 	waddnstr(win, visible, (int)bytes);
 }
 
-static void cm_ui_path(WINDOW *win, int row, int width, const char *label, const char *path)
+static void cm_ui_path(WINDOW *win, int row, int width,
+		       const char *label, const char *path)
 {
 	mvwaddstr(win, row, 2, label);
-	cm_ui_fit(win, row, 2 + (int)strlen(label), width - 4 - (int)strlen(label), path, true);
+	cm_ui_fit(win, row, 2 + (int)strlen(label), width - 4 - (int)strlen(label),
+		  path, true);
 }
 
 static void cm_ui_size(const struct stat *sb, char *size, size_t len)
@@ -110,16 +112,14 @@ static void cm_ui_metadata(WINDOW *win, int col, int width,
 	if (localtime_r(&sb->st_mtime, &tm))
 		strftime(modified, sizeof(modified), "%Y-%m-%d %H:%M", &tm);
 	cm_ui_fit(win, 6, col, width, cm_type(sb->st_mode), false);
-	if (S_ISREG(sb->st_mode) && (!S_ISREG(other->st_mode) || sb->st_size != other->st_size))
+	if (S_ISREG(sb->st_mode)
+	    && (!S_ISREG(other->st_mode) || sb->st_size != other->st_size))
 		wattron(win, A_BOLD);
 	cm_ui_fit(win, 7, col, width, size, false);
 	wattroff(win, A_BOLD);
 	cm_ui_fit(win, 8, col, width, modified, false);
 }
 
-/* delwin() releases a window; it does not erase that window from the terminal.
- * Composite each modal frame over a clean canvas, forcing a physical repaint
- * after resize because terminal reflow may disagree with curses' screen cache. */
 static void cm_canvas(bool repaint)
 {
 	getmaxyx(stdscr, xlines, xcols);
@@ -137,7 +137,7 @@ static void cm_restore_browser(void)
 	erase();
 	clearok(stdscr, TRUE);
 	if (xlines >= 4 && xcols > MIN_DISPLAY_COL) {
-		g_state.move = 0; /* A partial cursor redraw cannot clear a former modal. */
+		g_state.move = 0;
 		redraw(g_ctx[cfg.curctx].c_path);
 	}
 	refresh();
@@ -149,7 +149,7 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 	struct Decision result = {CM_CANCEL, false};
 	const enum cm_action actions[] = {CM_REPLACE, CM_MERGE, CM_SKIP, CM_CANCEL};
 	const char *labels[] = {"[R] Replace", "[M] Merge", "[S] Skip", "[Esc] Cancel"};
-	int selected = 3; /* Enter alone must never overwrite anything. */
+	int selected = 3;
 	bool confirm = false;
 	bool repaint = true;
 
@@ -160,14 +160,11 @@ static struct Decision cm_dialog(const struct ConflictItem *item, void *userdata
 		repaint = false;
 		int height = 17, width = MIN(xcols, 100);
 		if (xlines < height || width < 64) {
-			/* Stay on the first row and leave the last column unused to avoid
-			 * wrapping/scrolling even in a one-row terminal. */
 			const char *notice = xcols >= 48 ? "Conflict: enlarge terminal to 64x17; Esc cancels"
 				: xcols >= 30 ? "Enlarge to 64x17; Esc cancels" : "Resize; Esc cancels";
 			if (xcols > 1)
 				mvaddnstr(0, 0, notice, xcols - 1);
 			refresh();
-			/* Poll so SIGINT during repaint cannot leave input blocked. */
 			wtimeout(stdscr, 100);
 			int key = getch();
 			settimeout();
@@ -323,7 +320,6 @@ static bool conflict_selection(enum action action, const char *path)
 	int ret = 0;
 	bool read_error = false;
 	g_state.interrupt = 0;
-	/* Read the NUL-delimited file, including external-instance selections. */
 	while ((len = getdelim(&source, &capacity, '\0', file)) > 0) {
 		if (source[len - 1] == '\0')
 			--len;
@@ -334,7 +330,6 @@ static bool conflict_selection(enum action action, const char *path)
 			ret = cm_transfer(&ctx, source, path);
 		if (ret || skipped != ctx.skipped) {
 			struct stat sb;
-			/* A move may commit before reporting a backup-cleanup error. */
 			if (ctx.moving && lstat(source, &sb) < 0 && errno == ENOENT)
 				continue;
 			if ((size_t)len + 1 > UINT_MAX - remaining_len) {
@@ -362,7 +357,6 @@ static bool conflict_selection(enum action action, const char *path)
 	}
 	free(source);
 	fclose(file);
-	/* Retain only skipped, unfinished, and unprocessed roots for a useful retry. */
 	if (!read_error) {
 		clearselection();
 		resetselind();
@@ -377,7 +371,6 @@ static bool conflict_selection(enum action action, const char *path)
 		}
 	}
 	free(remaining);
-	/* Consume this operation's interrupt before the browser repopulates entries. */
 	g_state.interrupt = 0;
 	char summary[256];
 	if (ret < 0)
@@ -408,8 +401,7 @@ static bool conflict_selection(enum action action, const char *path)
 			cm_result_key(stdscr);
 	} else
 		cm_result_key(stdscr);
-	/* The caller must refresh the listing even after partial completion. */
 	return TRUE;
 }
 
-#endif /* NNN_CONFLICT_UI_IMPLEMENTATION */
+#endif
